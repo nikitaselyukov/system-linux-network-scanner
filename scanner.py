@@ -6,6 +6,7 @@ import errno
 import ipaddress
 import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -40,13 +41,24 @@ class Host:
 
 # ---------- Разбор ввода пользователя ----------
 
+def resolve_name(name: str) -> str:
+    """'vk.ru' или 'https://vk.ru/page' -> IP-адрес сайта."""
+    name = re.sub(r"^\w+://", "", name).split("/")[0].split(":")[0]
+    try:
+        return socket.gethostbyname(name)
+    except OSError:
+        raise ValueError(f"Не удалось найти адрес сайта {name}")
+
+
 def parse_targets(text: str) -> list[str]:
-    """'192.168.1.0/30, 10.0.0.1-5, 8.8.8.8' -> список IP-адресов."""
+    """'192.168.1.0/30, 10.0.0.1-5, 8.8.8.8, vk.ru' -> список IP-адресов."""
     result: list[str] = []
     for part in text.replace(" ", "").split(","):
         if not part:
             continue
-        if "/" in part:
+        if re.search(r"[A-Za-z]", part):          # буквы, значит это имя сайта
+            result.append(resolve_name(part))
+        elif "/" in part:
             network = ipaddress.IPv4Network(part, strict=False)
             if network.num_addresses > MAX_HOSTS + 2:
                 raise ValueError(f"Слишком большая сеть, максимум {MAX_HOSTS} адресов")
@@ -145,7 +157,8 @@ def detect_service(port: int, banner: str) -> str:
     if banner.startswith("SSH-"):
         return "ssh"
     if banner.startswith("HTTP/"):
-        return "http"
+        # На порту 443 сервер отвечает ошибкой на обычный запрос, но сервис там https
+        return "https" if port in (443, 8443) else "http"
     try:
         return socket.getservbyport(port, "tcp")
     except OSError:

@@ -57,6 +57,17 @@ def test_parse_targets(text, expected):
     assert scanner.parse_targets(text) == expected
 
 
+def test_parse_site_names(monkeypatch):
+    monkeypatch.setattr(scanner.socket, "gethostbyname", lambda name: {"vk.ru": "87.240.0.1"}[name])
+    assert scanner.parse_targets("vk.ru") == ["87.240.0.1"]
+    assert scanner.parse_targets("https://vk.ru/feed, 10.0.0.1") == ["87.240.0.1", "10.0.0.1"]
+
+
+def test_unknown_site_name():
+    with pytest.raises(ValueError):
+        scanner.parse_targets("no-such-site.invalid")
+
+
 @pytest.mark.parametrize("text", ["", "abc", "10.0.0.300", "10.0.0.5-1", "10.0.0.0/8"])
 def test_parse_targets_errors(text):
     with pytest.raises(ValueError):
@@ -82,6 +93,7 @@ def test_detect_service():
     assert scanner.detect_service(50000, "SSH-2.0-OpenSSH") == "ssh"
     assert scanner.detect_service(50000, "HTTP/1.1 200 OK") == "http"
     assert scanner.detect_service(443, "") == "https"
+    assert scanner.detect_service(443, "HTTP/1.1 400 Bad Request") == "https"
 
 
 def test_full_scan(ssh_server, closed_port):
